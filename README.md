@@ -3,7 +3,7 @@
 
 # footable
 
-_footable_ is a collection of functions to create sophisticaed LaTeX tables from
+_footable_ is a collection of functions to create sophisticated LaTeX tables from
 NumPy arrays.
 
 Author: Richard Foltyn
@@ -12,8 +12,8 @@ Author: Richard Foltyn
 
 The library should work with the following package versions:
 
-- python: 3.10 and 3.11
-- NumPy: 1.26
+- python: 3.13+
+- NumPy: 2.3+
 
 ## License
 
