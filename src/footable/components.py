@@ -166,7 +166,6 @@ class SubHeading:
         row: int,
         style: str | None = None,
         align: Alignment | str = Alignment.left,
-        indent: str | None = None,
         rule: bool | float | None = None,
         spacing: str | Iterable[str] | None = None,
     ) -> None:
@@ -183,8 +182,6 @@ class SubHeading:
             Optional text style ('bold' or 'italic').
         align
             Optional text alignment.
-        indent
-            Optional indentation string/formatting.
         rule
             Width or flag of a horizontal line printed before/after the subheading.
         spacing
@@ -195,7 +192,6 @@ class SubHeading:
         self.text = text
         self.row = row
         self.style = style.lower() if style else None
-        self.indent = indent
         self.align = Alignment.parse(align)
         self.rule = rule
         self.spacing = spacing

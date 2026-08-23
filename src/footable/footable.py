@@ -13,6 +13,7 @@ from collections.abc import Iterable, Sequence
 import io
 from pathlib import Path
 from typing import Any, TextIO
+import warnings
 
 import numpy as np
 
@@ -39,7 +40,7 @@ class Table:
         sep_after: int | Sequence[int] | np.ndarray | None = None,
         sep_every: int | None = None,
         sep: int | Sequence[int] | np.ndarray | None = None,
-        output_fmt: TeXFormat | None = None,
+        output_fmt: object | None = None,
         nan_char: str | None = '--',
     ) -> None:
         """
@@ -66,7 +67,8 @@ class Table:
         linespacing
             Iterable of LineSpacing.
         sep_after
-            Only present for backward compatibility. Use `sep` or `sep_every` instead.
+            Deprecated alias for `sep`. Values are interpreted as zero-based row
+            indices.
         sep_every
             If not None, specifies the number of rows after which a
             horizontal rule should be inserted. Ignored if argument `sep` is
@@ -76,7 +78,7 @@ class Table:
             rules should be inserted. Overrides argument `sep_every`.
             Note: Values are interpreted as zero-based row indices.
         output_fmt
-            Output renderer format instance. If None, defaults to `TeXFormat(booktabs=True)`.
+            Reserved for backward compatibility. Any non-None value is unsupported.
         nan_char
             If not None, character to insert into table cells whenever the
             underlying data element is floating point and np.isnan evaluates
@@ -86,10 +88,13 @@ class Table:
         ------
         ValueError
             If a format specifier or a table dimension is invalid.
+        NotImplementedError
+            If `output_fmt` is not None.
         """
         self.data = np.atleast_2d(data)
 
-        assert self.data.shape[1] > 0 and self.data.shape[0] > 0
+        if self.data.ndim != 2 or 0 in self.data.shape:
+            raise ValueError('Data must be a non-empty two-dimensional array')
 
         self.__header: list[HeadRow] = []
         self.ncol_data = self.data.shape[1]
@@ -98,21 +103,20 @@ class Table:
 
         # Consolidate horizontal rule arguments into a list of rows after
         # which separators should be inserted.
+        if sep_after is not None:
+            warnings.warn(
+                "'sep_after' is deprecated; use 'sep' instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+
         if sep is not None:
             sep = np.unique(sep)
         elif sep_every is not None:
             sep_every_int = int(sep_every)
             sep = np.arange(sep_every_int - 1, self.nrow, sep_every_int)
         elif sep_after is not None:
-            # For backward compatibility, interpret the meaning of `sep_after`
-            # depending on whether it's an integer or something else.
-            # For integer values, we assume the same meaning as `sep_every`,
-            # and interpret it as `sep` otherwise.
-            if isinstance(sep_after, int):
-                sep_every_int = int(sep_after)
-                sep = np.arange(0, self.nrow, sep_every_int)
-            else:
-                sep = np.unique(sep_after)
+            sep = np.unique(sep_after)
 
         # kwargs passed to renderer
         self.kwargs: dict[str, Any] = {'sep': sep, 'nan_char': nan_char}
@@ -204,8 +208,10 @@ class Table:
             isreal_cols = [np.isreal(x) for x in self.data[0]]
             fmt_lst = list(np.where(isreal_cols, float_fmt, str_fmt))
 
-        assert len(fmt_lst) == self.ncol
-        assert len(align_parsed) == self.ncol
+        if len(fmt_lst) != self.ncol:
+            raise ValueError('Format length not compatible with data array')
+        if len(align_parsed) != self.ncol:
+            raise ValueError('Alignment length not compatible with data array')
 
         nrow, ncol = self.data.shape
         isreal_data = [
@@ -216,12 +222,9 @@ class Table:
             for a, f, ir in zip(align_parsed, fmt_lst, isreal_data, strict=True)
         ]
 
-        if output_fmt is None:
-            output_fmt = TeXFormat(booktabs=True)
-
-        if not isinstance(output_fmt, TeXFormat):
+        if output_fmt is not None:
             raise NotImplementedError(f'Output format {output_fmt} not implemented.')
-        self.renderer = output_fmt
+        self.renderer = TeXFormat(booktabs=True)
 
         self.subheadings = anything_to_list(subheadings, force=True)
         self.linespacing = anything_to_list(linespacing, force=True)
@@ -235,11 +238,9 @@ class Table:
         file
             The file path or open text file object to write the rendered table to.
         """
-        # assert that everything sums up to the same number of columns before
-        # rendering anything.
-
         for hr in self.__header:
-            assert hr.ncol == self.ncol
+            if hr.ncol != self.ncol:
+                raise ValueError('Number of header and data columns do not match!')
 
         if isinstance(file, (str, Path)):
             path_obj = Path(file)

@@ -10,7 +10,6 @@ Author: Richard Foltyn
 from .components import HeadCell, LineSpacing, SubHeading
 from .enums import Alignment
 from .footable import Table
-from .renderers import TeXFormat
 
 __all__ = [
     'Alignment',
@@ -18,5 +17,4 @@ __all__ = [
     'LineSpacing',
     'SubHeading',
     'Table',
-    'TeXFormat',
 ]

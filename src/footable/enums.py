@@ -48,6 +48,8 @@ class Alignment(Enum):
         if isinstance(value, cls):
             return value
         elif isinstance(value, str):
+            if not value:
+                raise ValueError('Invalid alignment string: empty string')
             s = value[0]
             try:
                 return str_to_align[s]
