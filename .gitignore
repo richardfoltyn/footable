@@ -18,3 +18,5 @@ __pycache__/
 *.egg-info/
 
 .antigravitycli/
+.ruff_cache/
+.pytest_cache/
