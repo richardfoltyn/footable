@@ -71,7 +71,6 @@ class OutputFormat:
         **kwargs
             Additional arguments.
         """
-        pass
 
 
 class TeXFormat(OutputFormat):
@@ -349,7 +348,7 @@ class TeXFormat(OutputFormat):
         return s
 
     @staticmethod
-    def _render_mid_rule(spec: bool | int | float | str | None, file: TextIO) -> None:
+    def _render_mid_rule(spec: bool | float | str | None, file: TextIO) -> None:
         """
         Render mid rule in LaTeX table.
 

@@ -1,3 +1,0 @@
-[tool.black]
-skip-string-normalization = 1
-skip-magic-trailing-comma = 1

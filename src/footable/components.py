@@ -46,9 +46,10 @@ class HeadRow:
         """
         Iterate over the header cells.
 
-        Returns
-        -------
-        Iterator over the header cells.
+        Yields
+        ------
+        HeadCell
+            The next header cell.
         """
         yield from self.__cells
 
@@ -166,7 +167,7 @@ class SubHeading:
         style: str | None = None,
         align: Alignment | str = Alignment.left,
         indent: str | None = None,
-        rule: bool | int | float | None = None,
+        rule: bool | float | None = None,
         spacing: str | Iterable[str] | None = None,
     ) -> None:
         """
@@ -203,7 +204,7 @@ class SubHeading:
 class LineSpacing:
     """Class used to represent line spacings after specific rows."""
 
-    def __init__(self, row: int, height: str | float | int) -> None:
+    def __init__(self, row: int, height: str | float) -> None:
         """
         Initialize a line spacing configuration.
 

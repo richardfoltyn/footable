@@ -36,6 +36,8 @@ class Alignment(Enum):
         ------
         ValueError
             If the value cannot be parsed.
+        TypeError
+            If the value has an unsupported type.
         """
         str_to_align = {
             'l': cls.left,
@@ -54,7 +56,7 @@ class Alignment(Enum):
         elif isinstance(value, int):
             return cls(value)
         else:
-            raise ValueError(f'Invalid alignment value: {value}')
+            raise TypeError(f'Invalid alignment value: {value}')
 
     def __str__(self) -> str:
         """
@@ -63,6 +65,11 @@ class Alignment(Enum):
         Returns
         -------
         The string representation ('l', 'c', or 'r').
+
+        Raises
+        ------
+        ValueError
+            If the enum value is invalid.
         """
         if self is Alignment.left:
             return 'l'

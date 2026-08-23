@@ -81,6 +81,11 @@ class Table:
             If not None, character to insert into table cells whenever the
             underlying data element is floating point and np.isnan evaluates
             to true.
+
+        Raises
+        ------
+        ValueError
+            If a format specifier or a table dimension is invalid.
         """
         self.data = np.atleast_2d(data)
 
@@ -280,6 +285,11 @@ class Table:
         ----------
         header
             List of header values.
+
+        Raises
+        ------
+        ValueError
+            If the number of header and data columns differs.
         """
         h = HeadRow(header)
 
@@ -288,7 +298,7 @@ class Table:
             h = HeadRow(header, self.ncol_head)
 
         if h.ncol != self.ncol:
-            raise Exception('Number of header and data columns do not match!')
+            raise ValueError('Number of header and data columns do not match!')
 
         self.__header.append(h)
 

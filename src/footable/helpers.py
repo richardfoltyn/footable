@@ -16,9 +16,7 @@ def anything_to_list(value: Any, force: Literal[True]) -> list[Any]: ...
 
 
 @overload
-def anything_to_list(
-    value: Any, force: Literal[False] = False
-) -> list[Any] | None: ...
+def anything_to_list(value: Any, force: Literal[False] = False) -> list[Any] | None: ...
 
 
 @overload
