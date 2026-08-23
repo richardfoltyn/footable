@@ -38,7 +38,7 @@ class HeadRow:
 
         for c in cells:
             if not isinstance(c, HeadCell):
-                c = HeadCell(text=str(c))
+                c = HeadCell(text=c)
             self.ncol += c.span
             self.__cells.append(c)
 
@@ -59,7 +59,7 @@ class HeadCell:
 
     def __init__(
         self,
-        text: str,
+        text: Any,
         span: int = 1,
         align: Alignment | str = Alignment.center,
         sep: bool | None = None,
@@ -118,7 +118,12 @@ class Column:
     """Class representing a column definition in the table."""
 
     def __init__(
-        self, align: Alignment | str, fmt: str, isnumeric: bool = True
+        self,
+        align: Alignment | str,
+        fmt: str,
+        isnumeric: bool = True,
+        coerce_text: bool = False,
+        is_row_label: bool = False,
     ) -> None:
         """
         Initialize a column definition.
@@ -131,10 +136,16 @@ class Column:
             Format specifier string for formatting values.
         isnumeric
             If True, denotes a numeric column.
+        coerce_text
+            If True, convert values to strings before applying the format.
+        is_row_label
+            If True, this column contains row-label values.
         """
         self.fmt = fmt
         self.align = Alignment.parse(align)
         self.isnumeric = isnumeric
+        self.coerce_text = coerce_text
+        self.is_row_label = is_row_label
 
     def __str__(self) -> str:
         """
@@ -162,11 +173,11 @@ class SubHeading:
 
     def __init__(
         self,
-        text: str,
+        text: Any,
         row: int,
         style: str | None = None,
         align: Alignment | str = Alignment.left,
-        rule: bool | float | None = None,
+        rule: bool | float | str | Iterable[bool | float | str | None] | None = None,
         spacing: str | Iterable[str] | None = None,
     ) -> None:
         """

@@ -8,8 +8,14 @@ dependencies = [
     "numpy>=2.4.6",
 ]
 
+[project.optional-dependencies]
+pandas = [
+    "pandas>=2.3",
+]
+
 [dependency-groups]
 dev = [
+    "pandas>=2.3",
     "pytest>=9.0.3",
     "pytest-cov>=7.1.0",
 ]

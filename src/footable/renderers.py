@@ -1,80 +1,83 @@
-"""
-Renderer implementations for outputting tables in various formats.
-
-This work is licensed under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+"""Renderer contract and TeX table renderer.
 
 Author: Richard Foltyn
 """
 
-from __future__ import annotations
+from collections.abc import Callable
+from typing import ClassVar, Literal, Protocol, runtime_checkable
 
-from collections.abc import Iterable
-import re
-from typing import Any, ClassVar, TextIO
-
-import numpy as np
-
-from .components import Column, HeadCell, HeadRow, LineSpacing, SubHeading
+from ._formatting import format_cell
+from ._model import NormalizedSubHeading, TableModel
+from .components import HeadCell
+from .content import RawTeX, _escape_tex_text
 from .enums import Alignment
-from .helpers import anything_to_tuple
 
-TEX_ESCAPE_MAP = {
-    r'%': r'\%',
-    r'&': r'\&',
-}
 
-TEX_PATTERN = r'(?<!\\)(%|&)'
-TEX_REGEX = re.compile(TEX_PATTERN)
+@runtime_checkable
+class OutputFormat(Protocol):
+    """Structural renderer contract used by :class:`footable.Table`."""
+
+    def render(self, model: TableModel) -> str:
+        """
+        Return a complete rendering of a normalized table model.
+
+        Parameters
+        ----------
+        model
+            Normalized table model.
+
+        Returns
+        -------
+        Complete rendered table text.
+        """
+        ...
 
 
 def tex_escape(text: str) -> str:
     """
-    Escape TeX special characters in given text.
+    Encode plain text for TeX using strict one-pass escaping.
 
     Parameters
     ----------
     text
-        The input text to escape.
+        Plain input text.
 
     Returns
     -------
-    The escaped text.
+    TeX-safe text.
     """
-    s = TEX_REGEX.sub(lambda match: TEX_ESCAPE_MAP[match.group()], text)
-    return s
+    return _escape_tex_text(text)
 
 
-class OutputFormat:
-    """Base class for all table output renderers."""
+def _legacy_tex_escape(text: str) -> str:
+    """
+    Escape unescaped percent and ampersand characters in legacy content.
 
-    def render(
-        self,
-        data: np.ndarray,
-        headers: list[HeadRow],
-        columns: list[Column],
-        file: TextIO,
-        **kwargs: Any,
-    ) -> None:
-        """
-        Render a table to a file-like object.
+    Parameters
+    ----------
+    text
+        Content that may contain intentional TeX markup.
 
-        Parameters
-        ----------
-        data
-            The 2D array of data to render.
-        headers
-            The list of header rows.
-        columns
-            The column alignment and formatting specifications.
-        file
-            The file-like object to write to.
-        **kwargs
-            Additional arguments.
-        """
+    Returns
+    -------
+    Legacy content with unescaped ``%`` and ``&`` protected.
+    """
+    result: list[str] = []
+    for i, char in enumerate(text):
+        if char in {'%', '&'}:
+            slash_count = 0
+            j = i - 1
+            while j >= 0 and text[j] == '\\':
+                slash_count += 1
+                j -= 1
+            if slash_count % 2 == 0:
+                result.append('\\')
+        result.append(char)
+    return ''.join(result)
 
 
-class TeXFormat(OutputFormat):
-    """LaTeX renderer for tables, supporting regular and booktabs tables."""
+class TeXFormat:
+    """TeX renderer for regular and booktabs tables."""
 
     mappings: ClassVar[dict[Alignment, str]] = {
         Alignment.left: 'l',
@@ -82,321 +85,292 @@ class TeXFormat(OutputFormat):
         Alignment.right: 'r',
     }
 
-    def __init__(self, booktabs: bool = True, cmidrule_trim: bool = True) -> None:
+    def __init__(
+        self,
+        booktabs: bool = True,
+        cmidrule_trim: bool = True,
+        text_mode: Literal['strict', 'legacy'] = 'strict',
+    ) -> None:
         """
         Initialize the TeX renderer.
 
         Parameters
         ----------
         booktabs
-            If True, use booktabs style rules.
+            If ``True``, emit booktabs-style rules.
         cmidrule_trim
-            If True, trim midrules at the ends.
+            If ``True``, trim the ends of booktabs partial rules.
+        text_mode
+            Plain-string handling mode. Strict mode escapes all TeX specials;
+            legacy mode preserves markup and escapes only unescaped ``%`` and ``&``.
+
+        Raises
+        ------
+        ValueError
+            If the text mode is unsupported.
         """
+        if text_mode == 'strict':
+            self._encode: Callable[[str], str] = tex_escape
+        elif text_mode == 'legacy':
+            self._encode = _legacy_tex_escape
+        else:
+            raise ValueError(f'Unsupported TeX text mode: {text_mode}')
         self.booktabs = booktabs
         self.cmidrule_trim = cmidrule_trim
+        self.text_mode = text_mode
 
-    def render(
-        self,
-        data: np.ndarray,
-        headers: list[HeadRow],
-        columns: list[Column],
-        file: TextIO,
-        **kwargs: Any,
-    ) -> None:
+    def render(self, model: TableModel) -> str:
         """
-        Render the LaTeX table.
+        Render a normalized model as one complete TeX string.
 
         Parameters
         ----------
-        data
-            The 2D array of data to render.
-        headers
-            The list of header rows.
-        columns
-            The column alignment and formatting specifications.
-        file
-            The file-like object to write to.
-        **kwargs
-            Additional arguments.
-        """
-        self.render_preamble(columns, file)
-        self.render_header(headers, file)
-        self.render_data(data, columns, file, **kwargs)
-        self.render_epilogue(file)
-
-    def render_preamble(self, columns: list[Column], file: TextIO) -> None:
-        """
-        Render the LaTeX table preamble.
-
-        Parameters
-        ----------
-        columns
-            The column specifications.
-        file
-            The file-like object to write to.
-        """
-        align_str = [self.mappings[c.align] for c in columns]
-        print(r'\begin{tabular}{' + ''.join(align_str) + r'}', file=file)
-        if self.booktabs:
-            print(r'\toprule', file=file)
-
-    def render_epilogue(self, file: TextIO) -> None:
-        """
-        Render the LaTeX table epilogue.
-
-        Parameters
-        ----------
-        file
-            The file-like object to write to.
-        """
-        if self.booktabs:
-            print(r'\bottomrule', file=file)
-
-        print(r'\end{tabular}', file=file)
-
-    def render_header(self, headers: list[HeadRow], file: TextIO) -> None:
-        """
-        Render the LaTeX table header.
-
-        Parameters
-        ----------
-        headers
-            The list of header rows.
-        file
-            The file-like object to write to.
-        """
-        for _i, hrow in enumerate(headers):
-            offset = 1
-            cell_str = []
-            rules_str = []
-            for _j, hcell in enumerate(hrow):
-                cell_str.append(self.render_hcell(hcell))
-                if hcell.sep and self.booktabs and not hcell.placeholder:
-                    tr = ''
-                    if self.cmidrule_trim:
-                        tr = '(lr)'
-                    s = f'\\cmidrule{tr}{{{offset}-{offset + hcell.span - 1}}}'
-                    rules_str.append(s)
-                offset += hcell.span
-
-            print(' & '.join(cell_str) + r'\\', file=file)
-            if len(rules_str) > 0:
-                print(' '.join(rules_str), file=file)
-
-        if self.booktabs and len(headers) > 0:
-            print(r'\midrule', file=file)
-
-    def render_data(
-        self,
-        data: np.ndarray,
-        columns: list[Column],
-        file: TextIO,
-        sep: tuple[int, ...] | list[int] | np.ndarray | None = None,
-        nan_char: str | None = None,
-        subheadings: Iterable[SubHeading] | SubHeading | None = None,
-        linespacing: Iterable[LineSpacing] | LineSpacing | None = None,
-        **kwargs: Any,
-    ) -> None:
-        """
-        Render data block of LaTeX table.
-
-        Parameters
-        ----------
-        data
-            The 2D data array.
-        columns
-            The column alignment and formatting specifications.
-        file
-            The file-like object to write to.
-        sep
-            Indices of rows after which a horizontal separator should be printed.
-        nan_char
-            String used in place of NaN values.
-        subheadings
-            Subheadings to be rendered before specific rows.
-        linespacing
-            Spacing heights to be added after specific rows.
-        **kwargs
-            Additional arguments.
-        """
-        # columns include any row labels!
-        nrow, ncol = data.shape
-
-        subheadings_t = anything_to_tuple(subheadings, force=True)
-        linespacing_t = anything_to_tuple(linespacing, force=True)
-
-        # Use empty list of horizontal separators by default
-        if sep is None:
-            sep = ()
-
-        fmt_list = [f'{{arr[{i:d}]:{o.fmt:s}}}' for i, o in enumerate(columns)]
-
-        # Identify numeric columns and insert a formatting field for
-        # possible minus signs. We want minus signs to be printed as $-$.
-        isnum = np.array([c.isnumeric for c in columns], dtype=bool)
-        has_num = any(isnum)
-        inum = 0
-        for i, c in enumerate(columns):
-            if c.isnumeric:
-                fmt_list[i] = f'{{sgn[{inum:d}]:s}}{fmt_list[i]:s}'
-                inum += 1
-
-        fmt_list_arr = np.array(fmt_list)
-
-        inum_indices = np.where(isnum)[0]
-
-        for i in range(nrow):
-            # --- Process any subheading for this row ---
-
-            shs = [sh for sh in subheadings_t if sh.row == i]
-            for sh in shs:
-                spacing = anything_to_tuple(sh.spacing, force=True)
-                rules = anything_to_tuple(sh.rule, force=True)
-                if len(spacing) > 1:
-                    print(rf'\addlinespace[{spacing[0]}] ', file=file)
-
-                # Rule above subheader
-                if len(rules) > 0:
-                    self._render_mid_rule(rules[0], file)
-
-                txt = _apply_style(tex_escape(sh.text), sh.style)
-                if ncol > 1:
-                    txt = (
-                        rf'\multicolumn{{{ncol}}}{{{self.mappings[sh.align]}}}{{{txt}}}'
-                    )
-                txt += r' \\'
-                print(txt, file=file)
-
-                # Print rule below the subheading
-                if len(rules) > 1:
-                    self._render_mid_rule(rules[1], file)
-
-                if spacing:
-                    print(rf'\addlinespace[{spacing[-1]}] ', file=file)
-
-            x = data[i]
-
-            # TeX: escape all string data
-            x = np.array(
-                [tex_escape(v) if isinstance(v, str) else v for v in x],
-                dtype=object,
-            )
-
-            # Isolate floating-point-type columns, otherwise we cannot call
-            # isnan() on an array with dtype=object
-            xx = np.array(x[inum_indices], dtype=np.float64)
-            # Check if any NaNs are present and if they should be replaced.
-            fix_nan = nan_char is not None and np.any(np.isnan(xx))
-
-            fmt_list_i = np.copy(fmt_list_arr)
-
-            if fix_nan:
-                inan_fix = inum_indices[np.isnan(xx)]
-                # Overwrite formatting for array elements with NaNs
-                fmt_list_i[inan_fix] = nan_char
-            else:
-                fmt_list_i = fmt_list_arr
-
-            fmt_str = ' & '.join(fmt_list_i) + r' \\'
-
-            if has_num:
-                # Check which elements are numeric and negative, and insert
-                # $-$ in that case.
-                neg = xx < 0
-                sgn = ['$-$' if x else '' for x in neg]
-                # Apply abs. value to all numerical values since sign is
-                # taken care of separately.
-                x[inum_indices] = np.abs(x[inum_indices])
-                txt = fmt_str.format(arr=x, sgn=sgn)
-            else:
-                txt = fmt_str.format(arr=x)
-
-            # Escape percentage signs generated by numeric format specifications.
-            txt = re.sub(r'(?<!\\)%', r'\\%', txt)
-            print(txt, file=file)
-
-            # Do not print separator after last row as we'll add a bottom rule
-            # there.
-            do_sep = (i in sep) and i != (nrow - 1)
-
-            if self.booktabs and do_sep:
-                print(r'\midrule', file=file)
-
-            # --- Process line spacing for this row ---
-
-            lspacing = [lsp for lsp in linespacing_t if lsp.row == i]
-            for lsp in lspacing:
-                print(rf'\addlinespace[{lsp.height}] ', file=file)
-
-    def render_hcell(self, hcell: HeadCell) -> str:
-        """
-        Render a header cell in LaTeX.
-
-        Parameters
-        ----------
-        hcell
-            The header cell instance to render.
+        model
+            Normalized table model.
 
         Returns
         -------
-        The LaTeX representation of the header cell.
+        Complete TeX table, including its final newline.
         """
-        text = tex_escape(hcell.text)
-        s = rf'\multicolumn{{{hcell.span}}}{{{self.mappings[hcell.align]}}}{{{text}}}'
-        return s
+        lines = self._render_preamble(model)
+        lines.extend(self._render_headers(model))
+        lines.extend(self._render_body(model))
+        lines.extend(self._render_epilogue())
+        return '\n'.join(lines) + '\n'
 
-    @staticmethod
-    def _render_mid_rule(spec: bool | float | str | None, file: TextIO) -> None:
+    def _render_preamble(self, model: TableModel) -> list[str]:
         """
-        Render mid rule in LaTeX table.
+        Render the tabular declaration and top rule.
 
         Parameters
         ----------
-        spec
-            Width or flag for the midrule.
-        file
-            File handle to write to.
+        model
+            Normalized table model.
+
+        Returns
+        -------
+        Preamble output lines.
         """
-        if spec:
-            if isinstance(spec, bool):
-                # midrule with default width
-                print(r'\midrule', file=file)
-            else:
-                # midrule with user-specified width
-                print(rf'\midrule[{spec}]', file=file)
+        align = ''.join(self.mappings[column.align] for column in model.columns)
+        lines = [rf'\begin{{tabular}}{{{align}}}']
+        lines.append(r'\toprule' if self.booktabs else r'\hline')
+        return lines
+
+    def _render_headers(self, model: TableModel) -> list[str]:
+        """
+        Render all header rows and their partial rules.
+
+        Parameters
+        ----------
+        model
+            Normalized table model.
+
+        Returns
+        -------
+        Header output lines.
+        """
+        lines: list[str] = []
+        for row in model.headers:
+            offset = 1
+            cells: list[str] = []
+            rules: list[str] = []
+            for cell in row:
+                cells.append(self._render_header_cell(cell))
+                if cell.sep and not cell.placeholder:
+                    stop = offset + cell.span - 1
+                    if self.booktabs:
+                        trim = '(lr)' if self.cmidrule_trim else ''
+                        rules.append(rf'\cmidrule{trim}{{{offset}-{stop}}}')
+                    else:
+                        rules.append(rf'\cline{{{offset}-{stop}}}')
+                offset += cell.span
+            lines.append(' & '.join(cells) + r'\\')
+            if rules:
+                lines.append(' '.join(rules))
+
+        if model.headers:
+            lines.append(r'\midrule' if self.booktabs else r'\hline')
+        return lines
+
+    def _render_header_cell(self, cell: HeadCell) -> str:
+        """
+        Render one header cell and its span.
+
+        Parameters
+        ----------
+        cell
+            Normalized header cell.
+
+        Returns
+        -------
+        TeX multicolumn fragment.
+        """
+        text = self._encode_content(cell.text)
+        align = self.mappings[cell.align]
+        return rf'\multicolumn{{{cell.span}}}{{{align}}}{{{text}}}'
+
+    def _render_body(self, model: TableModel) -> list[str]:
+        """
+        Render subheadings, body rows, separators, and spacing.
+
+        Parameters
+        ----------
+        model
+            Normalized table model.
+
+        Returns
+        -------
+        Body output lines.
+
+        Raises
+        ------
+        TypeError
+            If a column format cannot be applied to a value type.
+        ValueError
+            If a format specification or subheading style is unsupported.
+        """
+        lines: list[str] = []
+        for i, row in enumerate(model.data):
+            for subheading in model.subheadings_by_row.get(i, []):
+                lines.extend(self._render_subheading(subheading, model.ncol))
+
+            cells: list[str] = []
+            for value, column in zip(row, model.columns, strict=True):
+                formatted = format_cell(value, column, model.nan_char)
+                text = (
+                    formatted.tex_override
+                    if formatted.tex_override is not None
+                    else self._encode(formatted.text)
+                )
+                if formatted.negative:
+                    text = '$-$' + text
+                cells.append(text)
+            lines.append(' & '.join(cells) + r' \\')
+
+            if i in model.separators and i != model.nrow - 1:
+                lines.append(r'\midrule' if self.booktabs else r'\hline')
+            for spacing in model.linespacing_by_row.get(i, []):
+                lines.append(rf'\addlinespace[{spacing.height}] ')
+        return lines
+
+    def _render_subheading(
+        self,
+        subheading: NormalizedSubHeading,
+        ncol: int,
+    ) -> list[str]:
+        """
+        Render one normalized subheading.
+
+        Parameters
+        ----------
+        subheading
+            Normalized semantic subheading.
+        ncol
+            Number of columns spanned by the subheading.
+
+        Returns
+        -------
+        Subheading, rule, and spacing output lines.
+
+        Raises
+        ------
+        ValueError
+            If the requested font style is unsupported.
+        """
+        lines: list[str] = []
+        if subheading.spacing_above is not None:
+            lines.append(rf'\addlinespace[{subheading.spacing_above}] ')
+        self._append_rule(lines, subheading.rule_above)
+
+        text = self._encode_content(subheading.content)
+        text = _apply_style(text, subheading.style)
+        if ncol > 1:
+            align = self.mappings[subheading.align]
+            text = rf'\multicolumn{{{ncol}}}{{{align}}}{{{text}}}'
+        lines.append(text + r' \\')
+
+        self._append_rule(lines, subheading.rule_below)
+        if subheading.spacing_below is not None:
+            lines.append(rf'\addlinespace[{subheading.spacing_below}] ')
+        return lines
+
+    def _append_rule(
+        self,
+        lines: list[str],
+        spec: bool | float | str | None,
+    ) -> None:
+        """
+        Append a full-width rule when requested.
+
+        Parameters
+        ----------
+        lines
+            Output line collection to update.
+        spec
+            Rule flag or width specification.
+        """
+        if not spec:
+            return
+        if not self.booktabs:
+            lines.append(r'\hline')
+        elif isinstance(spec, bool):
+            lines.append(r'\midrule')
+        else:
+            lines.append(rf'\midrule[{spec}]')
+
+    def _render_epilogue(self) -> list[str]:
+        """
+        Render the bottom rule and tabular terminator.
+
+        Returns
+        -------
+        Epilogue output lines.
+        """
+        rule = r'\bottomrule' if self.booktabs else r'\hline'
+        return [rule, r'\end{tabular}']
+
+    def _encode_content(self, content: object) -> str:
+        """
+        Encode plain semantic content while preserving trusted TeX.
+
+        Parameters
+        ----------
+        content
+            Plain content or a trusted TeX value.
+
+        Returns
+        -------
+        TeX-safe or explicitly trusted content.
+        """
+        if isinstance(content, RawTeX):
+            return content.text
+        return self._encode(str(content))
 
 
 def _apply_style(text: str, style: str | None = None) -> str:
     """
-    Apply a font style like bold or italic in LaTeX formatting.
+    Wrap encoded content in a supported TeX font style.
 
     Parameters
     ----------
     text
-        The input text.
+        Encoded or trusted TeX content.
     style
-        The style name ('bold' or 'italic').
+        Optional ``bold`` or ``italic`` style name.
 
     Returns
     -------
-    The formatted text.
+    Content wrapped in the requested TeX style.
 
     Raises
     ------
     ValueError
-        If an unsupported style is requested.
+        If ``style`` is unsupported.
     """
     if not style:
         return text
-
-    style = style.lower()
-
-    if style == 'italic':
-        s = rf'\textit{{{text}}}'
-    elif style == 'bold':
-        s = rf'\textbf{{{text}}}'
-    else:
-        raise ValueError(f'Unsupported style {style}')
-
-    return s
+    if style.lower() == 'italic':
+        return rf'\textit{{{text}}}'
+    if style.lower() == 'bold':
+        return rf'\textbf{{{text}}}'
+    raise ValueError(f'Unsupported style {style.lower()}')

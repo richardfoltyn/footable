@@ -8,7 +8,7 @@ import inspect
 import pytest
 
 import footable as ft
-from footable import Alignment, HeadCell, LineSpacing, SubHeading, Table
+from footable import Alignment, HeadCell, LineSpacing, RawTeX, SubHeading, Table
 
 
 def test_package_exports() -> None:
@@ -17,10 +17,22 @@ def test_package_exports() -> None:
         'Alignment',
         'HeadCell',
         'LineSpacing',
+        'RawTeX',
         'SubHeading',
         'Table',
     ]
     assert not hasattr(ft, 'TeXFormat')
+
+
+def test_raw_tex_is_immutable_semantic_content() -> None:
+    """Expose raw TeX without making it an ordinary string."""
+    value = RawTeX(r'$R^2$', fallback='R squared')
+
+    assert value.text == r'$R^2$'
+    assert value.fallback == 'R squared'
+    assert not isinstance(value, str)
+    with pytest.raises(AttributeError):
+        value.text = 'changed'  # type: ignore
 
 
 def test_public_signatures() -> None:

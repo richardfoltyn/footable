@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from footable import Alignment, LineSpacing, SubHeading, Table
+from footable import Alignment, LineSpacing, RawTeX, SubHeading, Table
 
 
 def test_normalize_one_dimensional_data() -> None:
@@ -233,11 +233,11 @@ def test_render_negative_numbers() -> None:
     assert '$-$1.5' in result
 
 
-def test_escape_tex_delimiters_without_escaping_markup() -> None:
-    """Escape percent and ampersand characters while preserving raw TeX markup."""
+def test_escape_plain_tex_delimiters_and_preserve_raw_markup() -> None:
+    """Escape plain delimiters while preserving explicit raw TeX markup."""
     table = Table(
-        [['%start', '&start', r'\%done', r'$\beta$']],
-        header=['%h', '&h', r'\&done', r'$\gamma$'],
+        [['%start', '&start', RawTeX(r'\%done'), RawTeX(r'$\beta$')]],
+        header=['%h', '&h', RawTeX(r'\&done'), RawTeX(r'$\gamma$')],
     )
 
     expected = r"""\begin{tabular}{rrrr}
