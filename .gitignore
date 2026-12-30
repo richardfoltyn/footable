@@ -7,3 +7,16 @@ build/
 *.pyc
 *.so
 *.pyd
+.cache/
+__pycache__/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+
+# Packaging metadata
+*.egg-info/
+
+.antigravitycli/
+.ruff_cache/
+.pytest_cache/
